@@ -7,7 +7,8 @@ import { formatDate, formatTime, siteUrl } from "@/lib/site";
 import { releaseSchedule } from "@/lib/slots";
 import { themeVars } from "@/lib/themes";
 import { SetupNotice } from "@/app/setup-notice";
-import { setStatus } from "./actions";
+import { mediaUrl } from "@/lib/supabase/browser";
+import { saveWords, setStatus } from "./actions";
 
 export default async function EventPage({ params }: { params: Promise<{ slug: string }> }) {
   if (!isConfigured()) return <SetupNotice />;
@@ -24,6 +25,17 @@ export default async function EventPage({ params }: { params: Promise<{ slug: st
     errorCorrectionLevel: "M",
     color: { dark: "#0F1F1C", light: "#F1F0EB" },
   });
+  const { data: videoRows } = await supabase
+    .from("media")
+    .select("id, storage_key, transcript, is_wish, duration_seconds, created_at, guests(display_name)")
+    .eq("event_id", event.id)
+    .eq("kind", "video")
+    .order("created_at", { ascending: false })
+    .limit(100);
+  const videos = (videoRows ?? []) as unknown as {
+    id: string; storage_key: string; transcript: string | null; is_wish: boolean;
+    duration_seconds: number | null; guests: { display_name: string } | null;
+  }[];
   const startsAt = new Date(event.starts_at);
   const schedule = releaseSchedule({ wishLimit: event.wish_limit, durationHours: event.duration_hours, startsAt });
   const live = event.status === "live";
@@ -44,6 +56,11 @@ export default async function EventPage({ params }: { params: Promise<{ slug: st
           <Link className="btn" href="/host">
             All events
           </Link>
+          {live ? (
+            <a className="btn" href={`/e/${event.slug}/screen`} target="_blank" rel="noreferrer">
+              Open main screen
+            </a>
+          ) : null}
           <form action={setStatus}>
             <input type="hidden" name="slug" value={event.slug} />
             <input type="hidden" name="status" value={live ? "draft" : "live"} />
@@ -94,9 +111,38 @@ export default async function EventPage({ params }: { params: Promise<{ slug: st
               </tbody>
             </table>
           </div>
+          <div>
+            <h2 className="caps" style={{ fontSize: 26 }}>Video words</h2>
+            <p className="muted" style={{ margin: "4px 0 12px" }}>
+              The words shown over each video on the main screen. Type what is said, then save.
+            </p>
+            {videos.length === 0 ? (
+              <p className="hint">No videos yet.</p>
+            ) : (
+              <div className="words-list">
+                {videos.map((v) => (
+                  <div className="words-item" key={v.id}>
+                    <video src={mediaUrl(v.storage_key)} controls preload="metadata" playsInline />
+                    <form action={saveWords}>
+                      <input type="hidden" name="slug" value={event.slug} />
+                      <input type="hidden" name="id" value={v.id} />
+                      <label className="label" htmlFor={`words-${v.id}`}>
+                        {v.is_wish ? "Video wish" : "Gallery video"} from {v.guests?.display_name ?? "a guest"}
+                        {v.transcript ? "" : " · no words yet"}
+                      </label>
+                      <textarea className="input" id={`words-${v.id}`} name="words" maxLength={2000} defaultValue={v.transcript ?? ""} />
+                      <div>
+                        <button className="btn" type="submit">Save words</button>
+                      </div>
+                    </form>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
           <p className="notice">
             {live
-              ? "This event is live: its guest page is open. Uploads, the main screen and the live feed arrive in the next milestones."
+              ? "This event is live: guests can add photos, videos and a wish, and the main screen is running. Hiding items and the download arrive with the host panel milestone."
               : "This event is a draft. Guests who scan the code see the names and date, with a note that the album is not open yet."}
           </p>
         </div>
