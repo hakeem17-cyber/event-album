@@ -27,9 +27,11 @@ type Media = {
   height: number;
   duration_seconds: number | null;
   transcript: string | null;
+  transcript_cues: Cue[] | null;
   created_at: string;
   display_name: string;
 };
+type Cue = { start: number; end: number; text: string };
 type Wish = {
   id: string;
   body: string;
@@ -41,9 +43,10 @@ type Wish = {
   height: number | null;
   duration_seconds: number | null;
   transcript: string | null;
+  transcript_cues: Cue[] | null;
 };
 type WishState = { taken: number; released: number; wish_limit: number; now: string };
-type Playing = { src: string; name: string; transcript: string | null; portrait: boolean; label: string };
+type Playing = { src: string; name: string; transcript: string | null; cues: Cue[] | null; portrait: boolean; label: string };
 
 const W = 1280;
 const H = 720;
@@ -91,6 +94,7 @@ export function Screen({ event, qr }: { event: ScreenEvent; qr: string }) {
   const { tab, elapsed } = turnState;
   const [scale, setScale] = useState(1);
   const [playing, setPlaying] = useState<Playing | null>(null);
+  const [playTime, setPlayTime] = useState(0);
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -178,6 +182,7 @@ export function Screen({ event, qr }: { event: ScreenEvent; qr: string }) {
   const videos = media.filter((m) => m.kind === "video").length;
   const guests = new Set(media.map((m) => m.display_name)).size;
   const [first, ...rest] = event.title.split(/\s*&\s*/);
+  const currentCue = playing?.cues?.find((c) => playTime >= c.start && playTime < c.end) ?? null;
   // Only the first two videos on a page play their muted preview.
   const previewIds = new Set(galleryPage.flatMap((r) => r.items).filter((m) => m.kind === "video").slice(0, 2).map((m) => m.id));
 
@@ -246,7 +251,7 @@ export function Screen({ event, qr }: { event: ScreenEvent; qr: string }) {
                           </div>
                         ) : (
                           <VideoTile src={src} poster={poster} preview={preview} duration={m.duration_seconds} words={m.transcript} name={m.display_name}
-                            onPlay={() => setPlaying({ src, name: m.display_name, transcript: m.transcript, portrait: m.height > m.width, label: "Video" })} />
+                            onPlay={() => setPlaying({ src, name: m.display_name, transcript: m.transcript, cues: m.transcript_cues, portrait: m.height > m.width, label: "Video" })} />
                         )}
                         <figcaption className="s-cap label">
                           {m.display_name}{m.kind === "video" ? " · video" : ""}{m.kind === "video" && m.id === newestId ? " · just in" : ""}
@@ -274,7 +279,7 @@ export function Screen({ event, qr }: { event: ScreenEvent; qr: string }) {
                           <div className={portrait ? "s-wish-video tall" : "s-wish-video"}>
                             <VideoTile src={src} poster={w.poster_key ? mediaUrl(w.poster_key) : null} preview={false} duration={w.duration_seconds}
                               words={words} name={w.display_name} big={portrait}
-                              onPlay={() => setPlaying({ src, name: w.display_name, transcript: words, portrait, label: "Video wish" })} />
+                              onPlay={() => setPlaying({ src, name: w.display_name, transcript: words, cues: w.transcript_cues, portrait, label: "Video wish" })} />
                           </div>
                         ) : (
                           <p className={w.body.length > 150 ? "s-wish-text small" : "s-wish-text"}>{w.body}</p>
@@ -297,7 +302,11 @@ export function Screen({ event, qr }: { event: ScreenEvent; qr: string }) {
         {playing ? (
           <div className="s-modal" role="dialog" aria-modal="true" aria-label={`${playing.label} from ${playing.name}`}>
             <div className="s-modal-video">
-              <video src={playing.src} controls autoPlay playsInline className={playing.portrait ? "tall" : ""} />
+              <div className="s-modal-wrap">
+                <video src={playing.src} controls autoPlay playsInline className={playing.portrait ? "tall" : ""}
+                  onTimeUpdate={(e) => setPlayTime(e.currentTarget.currentTime)} />
+                {currentCue ? <div className="s-modal-cue">{currentCue.text}</div> : null}
+              </div>
             </div>
             <div className="s-modal-side">
               <div className="s-modal-top">
@@ -305,7 +314,11 @@ export function Screen({ event, qr }: { event: ScreenEvent; qr: string }) {
                 <button type="button" className="btn" onClick={() => setPlaying(null)}>Close</button>
               </div>
               <h2 className="caps s-modal-name">From {playing.name}</h2>
-              {playing.transcript ? <p className="s-modal-words">{playing.transcript}</p> : <p className="label">No words added for this video yet.</p>}
+              {playing.cues && playing.cues.length > 0 ? (
+                <div className="s-modal-words">
+                  {playing.cues.map((c, i) => <p key={i} className={c === currentCue ? "now" : ""}>{c.text}</p>)}
+                </div>
+              ) : playing.transcript ? <p className="s-modal-words">{playing.transcript}</p> : <p className="label">No words added for this video yet.</p>}
             </div>
           </div>
         ) : null}

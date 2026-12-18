@@ -24,7 +24,7 @@ const STUBS = `
 async function setup() {
   const db = new PGlite();
   await db.exec(STUBS);
-  for (const f of ["0001_init.sql", "0002_guest_uploads.sql"]) {
+  for (const f of ["0001_init.sql", "0002_guest_uploads.sql", "0003_host_panel.sql"]) {
     await db.exec(readFileSync(new URL(`../migrations/${f}`, import.meta.url), "utf8"));
   }
   return db;
@@ -135,4 +135,50 @@ test("nothing is accepted before the start or for a draft", async () => {
     await rejects(db.query("select public.guest_add_wish('soon', $1, 'hi', null, null, null, null, null)", [device(1)]), "EA_WISH_WAIT");
     await rejects(db.query("select public.guest_join('draft', $1, 'A')", [device(1)]), "EA_NOT_LIVE");
   });
+});
+
+test("word filter holds wishes and video words for the host", async () => {
+  const db = await setup();
+  const eventId = await addEvent(db, "evt", "now() - interval '5 hours'", 3);
+  let gid;
+  await asAnon(db, async () => {
+    for (const n of [1, 2, 3]) await db.query("select public.guest_join('evt', $1, $2)", [device(n), `Guest ${n}`]);
+    await db.query("select public.guest_add_wish('evt', $1, 'Congrats you two, so happy!', null, null, null, null, null)", [device(1)]);
+    await db.query("select public.guest_add_wish('evt', $1, 'What the FUCK, congrats', null, null, null, null, null)", [device(2)]);
+    await db.query("select public.guest_add_wish('evt', $1, 'Classic wedding, sialkot biryani please', null, null, null, null, null)", [device(3)]);
+    const shown = await db.query("select display_name from public.wishes_public order by created_at");
+    assert.deepEqual(shown.rows.map((r) => r.display_name), ["Guest 1", "Guest 3"]);
+    gid = (await db.query("select public.guest_join('evt', $1, 'Guest 1') as id", [device(1)])).rows[0].id;
+    await db.query("select public.guest_add_media('evt', $1, 'video', $2, null, 1920, 1080, 10)", [device(1), `${eventId}/${gid}/v.mp4`]);
+    await assert.rejects(db.query("select public.has_profanity('x')"));
+  });
+  const held = await db.query("select flagged, hidden from public.wishes where flagged");
+  assert.equal(held.rows.length, 1);
+  assert.equal(held.rows[0].hidden, true);
+  // The host, signed in, writes the words for the video.
+  await db.exec(`set test.uid = '${HOST}'; set role authenticated;`);
+  await db.query("update public.media set transcript = 'Selamat pengantin baru' where kind = 'video'");
+  assert.equal((await db.query("select hidden from public.media where kind = 'video'")).rows[0].hidden, false);
+  await db.query("update public.media set transcript = 'you bastard, congrats' where kind = 'video'");
+  const m = (await db.query("select hidden, flagged from public.media where kind = 'video'")).rows[0];
+  assert.deepEqual([m.hidden, m.flagged], [true, true]);
+  // Hiding and restoring is the host's call.
+  await db.query("update public.wishes set hidden = false where flagged");
+  await db.exec("reset role");
+  await asAnon(db, async () => {
+    assert.equal((await db.query("select count(*)::int as n from public.wishes_public")).rows[0].n, 3);
+    assert.equal((await db.query("select count(*)::int as n from public.media_public")).rows[0].n, 0);
+    assert.ok("transcript_cues" in (await db.query("select * from public.wishes_public limit 1")).rows[0]);
+  });
+});
+
+test("another host cannot see or change this host's event", async () => {
+  const db = await setup();
+  await addEvent(db, "evt", "now()", 3);
+  const other = "00000000-0000-0000-0000-0000000000bb";
+  await db.exec(`insert into auth.users values ('${other}'); set test.uid = '${other}'; set role authenticated;`);
+  assert.equal((await db.query("select count(*)::int as n from public.events")).rows[0].n, 0);
+  const r = await db.query("update public.events set title = 'x' where slug = 'evt'");
+  assert.equal(r.affectedRows, 0);
+  await db.exec("reset role");
 });
