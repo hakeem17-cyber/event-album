@@ -1,36 +1,47 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Event album
 
-## Getting Started
+Guests scan a QR code, add photos, videos and a wish from their phone, and everything
+shows live on a main screen at the event. Built for Studiohakim.
 
-First, run the development server:
+The product spec and milestone tracker live in the Claude doc "Event album build spec".
+This repository is at **M1, Foundations**: host sign-in, event list, create event, QR code
+and a themed guest landing page. Uploads start in M2.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+## What is here
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+| Path | What it is |
+| --- | --- |
+| `supabase/migrations/0001_init.sql` | Tables, limits and access rules. Run once in the Supabase SQL editor. |
+| `src/lib/slots.ts` | Wish slot release: the event's wishes open in equal hourly batches. Tested in `slots.test.ts`. |
+| `src/lib/themes.ts` | The five colour themes as tokens. |
+| `src/proxy.ts` | Keeps the host session fresh; sends signed-out visitors to sign-in. |
+| `src/app/host` | Host pages: sign-in, event list, new event, event page with QR code. |
+| `src/app/e/[slug]` | Guest page. |
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Setup (free plans only)
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+1. **Supabase:** create a project on the Free plan. In the SQL editor, run
+   `supabase/migrations/0001_init.sql`.
+2. **Host user:** in Authentication > Users, add your email. Under Authentication >
+   Sign In / Providers, turn off "Allow new users to sign up".
+3. **Redirect URL:** in Authentication > URL Configuration, set the Site URL to your
+   deployed address and add `<address>/auth/callback` to the redirect URLs.
+4. **Environment:** copy `.env.example` to `.env.local` (or set the same names in Vercel)
+   and fill in the project URL, the publishable key and `HOST_EMAILS`.
+5. **Run:** `npm install`, then `npm run dev`.
 
-## Learn More
+## Commands
 
-To learn more about Next.js, take a look at the following resources:
+| Command | Does |
+| --- | --- |
+| `npm run dev` | Local development server |
+| `npm run build` | Production build |
+| `npm test` | Tests for the wish slot logic |
+| `npm run lint` | Lint |
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Notes
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- Times are entered and shown in Singapore time.
+- `HOST_EMAILS` is the list of people allowed to sign in as host. With it empty, nobody can.
+- This Next.js version differs from older ones (`proxy.ts` replaces `middleware.ts`);
+  see `AGENTS.md` before changing framework code.
