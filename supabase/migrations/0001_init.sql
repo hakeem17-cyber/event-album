@@ -103,3 +103,10 @@ create view public.event_public as
 
 revoke all on public.event_public from anon, authenticated;
 grant select on public.event_public to anon, authenticated;
+
+-- API access. The project does not expose new tables automatically, so each
+-- role is granted only what it needs; row-level security then narrows it to
+-- the host's own events. Signed-out visitors get the public view and nothing else.
+revoke all on public.events, public.guests, public.media, public.wishes from anon;
+grant select, insert, update, delete on public.events, public.media, public.wishes to authenticated;
+grant select on public.guests to authenticated;
