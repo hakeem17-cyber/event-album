@@ -16,6 +16,8 @@ export async function sendLink(formData: FormData) {
     email,
     options: { emailRedirectTo: `${await siteUrl()}/auth/callback` },
   });
+  // Supabase allows one link per minute per email; a second request means one is already on its way.
+  if (error?.status === 429) redirect("/host/login?m=wait");
   redirect(error ? "/host/login?m=failed" : "/host/login?m=sent");
 }
 

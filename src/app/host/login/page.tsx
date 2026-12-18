@@ -4,6 +4,7 @@ import { sendLink } from "./actions";
 
 const MESSAGES: Record<string, string> = {
   sent: "Check your email for the sign-in link.",
+  wait: "A sign-in link was sent a moment ago. Check your email, or wait a minute before asking again.",
   denied: "That email is not set up as a host.",
   failed: "The sign-in link could not be sent. Try again in a minute.",
   expired: "That sign-in link has expired. Request a new one.",
