@@ -216,7 +216,7 @@ export function Screen({ event, qr }: { event: ScreenEvent; qr: string }) {
             <div className="rule" />
             <div className="label">
               {tab === "gallery"
-                ? `${media.length - videos} photos · ${videos} videos · ${guests} guests`
+                ? `${media.length - videos} ${media.length - videos === 1 ? "photo" : "photos"} · ${videos} ${videos === 1 ? "video" : "videos"} · ${guests} ${guests === 1 ? "guest" : "guests"}`
                 : wishState
                   ? `${wishState.taken} of ${wishState.wish_limit} wishes${upcoming ? ` · next ${upcoming.slots} at ${clock.format(upcoming.at)}` : ""}`
                   : `${wishes.length} wishes`}
@@ -240,13 +240,16 @@ export function Screen({ event, qr }: { event: ScreenEvent; qr: string }) {
                       <figure className="s-tile" key={m.id} style={{ flex: `${m.ratio} 1 0` }}>
                         {m.kind === "photo" ? (
                           // eslint-disable-next-line @next/next/no-img-element -- guest uploads live in storage
-                          <div className="s-media"><img src={src} alt={`Photo from ${m.display_name}`} /></div>
+                          <div className="s-media">
+                            <img src={src} alt={`Photo from ${m.display_name}`} />
+                            {m.id === newestId ? <span className="s-new">Just in</span> : null}
+                          </div>
                         ) : (
                           <VideoTile src={src} poster={poster} preview={preview} duration={m.duration_seconds} words={m.transcript} name={m.display_name}
                             onPlay={() => setPlaying({ src, name: m.display_name, transcript: m.transcript, portrait: m.height > m.width, label: "Video" })} />
                         )}
-                        <figcaption className={m.id === newestId ? "s-cap script" : "s-cap label"}>
-                          {m.id === newestId ? `Just in, from ${m.display_name}` : `${m.display_name}${m.kind === "video" ? " · video" : ""}`}
+                        <figcaption className="s-cap label">
+                          {m.display_name}{m.kind === "video" ? " · video" : ""}{m.kind === "video" && m.id === newestId ? " · just in" : ""}
                         </figcaption>
                       </figure>
                     );
@@ -265,7 +268,7 @@ export function Screen({ event, qr }: { event: ScreenEvent; qr: string }) {
                     const portrait = (w.height ?? 0) > (w.width ?? 0);
                     const words = w.transcript || w.body || null;
                     return (
-                      <article className={w.id === newestWish ? "s-wish fresh" : "s-wish"} key={w.id} style={{ flex: src && portrait ? 2 : 1 }}>
+                      <article className={w.id === newestWish ? "s-wish fresh" : "s-wish"} key={w.id} style={{ flex: src && portrait ? "1 1 100%" : "0 0 50%" }}>
                         {w.id === newestWish ? <div className="label">Just in</div> : null}
                         {src ? (
                           <div className={portrait ? "s-wish-video tall" : "s-wish-video"}>
