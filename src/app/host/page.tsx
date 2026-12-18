@@ -3,10 +3,18 @@ import { isConfigured } from "@/lib/supabase/config";
 import { requireHost, EVENT_COLUMNS, type EventRow } from "@/lib/host";
 import { formatDate } from "@/lib/site";
 import { SetupNotice } from "@/app/setup-notice";
-import { signOut } from "./login/actions";
+import { setPassword, signOut } from "./login/actions";
 
-export default async function HostHome() {
+const NOTES: Record<string, string> = {
+  pwset: "Password saved. Next time, sign in with your email and this password.",
+  short: "Use at least 10 characters for the password.",
+  mismatch: "The two passwords did not match.",
+  pwfailed: "The password could not be saved. Try a different one.",
+};
+
+export default async function HostHome({ searchParams }: { searchParams: Promise<{ m?: string }> }) {
   if (!isConfigured()) return <SetupNotice />;
+  const { m } = await searchParams;
   const { supabase } = await requireHost();
   const { data, error } = await supabase
     .from("events")
@@ -36,6 +44,7 @@ export default async function HostHome() {
         </div>
       </header>
       <div className="wrap">
+        {m && NOTES[m] ? <p className="notice" role="status">{NOTES[m]}</p> : null}
         {error ? <p className="notice">The events could not be loaded. Reload to try again.</p> : null}
         {!error && events.length === 0 ? (
           <p className="notice">No events yet. Create the first one with New event.</p>
@@ -54,6 +63,21 @@ export default async function HostHome() {
             ))}
           </ul>
         ) : null}
+        <details>
+          <summary className="label" style={{ cursor: "pointer", padding: "12px 0" }}>Sign-in password</summary>
+          <form className="form narrow" action={setPassword}>
+            <p className="hint">Set a password so you can sign in without waiting for an email. At least 10 characters.</p>
+            <div className="field">
+              <label className="label" htmlFor="pw-new">New password</label>
+              <input className="input" id="pw-new" name="password" type="password" autoComplete="new-password" minLength={10} required />
+            </div>
+            <div className="field">
+              <label className="label" htmlFor="pw-again">Type it again</label>
+              <input className="input" id="pw-again" name="again" type="password" autoComplete="new-password" minLength={10} required />
+            </div>
+            <div><button className="btn" type="submit">Save password</button></div>
+          </form>
+        </details>
       </div>
     </main>
   );
