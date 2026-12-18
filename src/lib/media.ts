@@ -63,9 +63,21 @@ export function readVideo(file: File): Promise<VideoInfo> {
     video.onloadedmetadata = () => {
       // Without a poster the video still works; give the frame grab a few seconds at most.
       window.setTimeout(() => finish(null), 4000);
-      video.currentTime = Math.min(0.5, (video.duration || 1) / 2);
+      if (Number.isFinite(video.duration)) {
+        video.currentTime = Math.min(0.5, video.duration / 2);
+      } else {
+        // Some recordings carry no length; seeking far past the end makes the browser work it out.
+        video.ondurationchange = () => {
+          if (!Number.isFinite(video.duration)) return;
+          video.ondurationchange = null;
+          video.currentTime = Math.min(0.5, video.duration / 2);
+        };
+        video.currentTime = 1e7;
+      }
     };
-    video.onseeked = () => void grab();
+    video.onseeked = () => {
+      if (Number.isFinite(video.duration) && video.currentTime <= video.duration / 2 + 0.01) void grab();
+    };
     video.onerror = () => {
       if (settled) return;
       settled = true;
