@@ -4,6 +4,9 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "Event album",
   description: "Share your photos, videos and wishes at the event.",
+  manifest: "/manifest.webmanifest",
+  // The name suggested under the icon when added to an iPhone home screen.
+  other: { "apple-mobile-web-app-title": "Event album" },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

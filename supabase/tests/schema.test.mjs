@@ -139,7 +139,8 @@ test("nothing is accepted before the start or for a draft", async () => {
 
 test("word filter holds wishes and video words for the host", async () => {
   const db = await setup();
-  const eventId = await addEvent(db, "evt", "now() - interval '5 hours'", 3);
+  // In the last hour, so every slot is open whatever time of day the test runs.
+  const eventId = await addEvent(db, "evt", "now() - interval '2 hours 10 minutes'", 3);
   let gid;
   await asAnon(db, async () => {
     for (const n of [1, 2, 3]) await db.query("select public.guest_join('evt', $1, $2)", [device(n), `Guest ${n}`]);
