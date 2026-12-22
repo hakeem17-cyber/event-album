@@ -26,6 +26,21 @@ export async function setHidden(formData: FormData) {
   revalidatePath(`/host/${slug}`);
 }
 
+export type ReleaseState = { error?: string; open?: number };
+
+/** Opens the next scheduled batch of wish slots now, ahead of its hour. */
+export async function releaseSlots(_prev: ReleaseState, formData: FormData): Promise<ReleaseState> {
+  const { supabase } = await requireHost();
+  const slug = String(formData.get("slug") ?? "");
+  const { data, error } = await supabase.rpc("host_release_slots", { p_slug: slug });
+  if (error) {
+    if (error.message.includes("EA_CLOSED")) return { error: "Wishes have closed for this event." };
+    return { error: "The slots could not be opened. Try again." };
+  }
+  revalidatePath(`/host/${slug}`);
+  return { open: Number(data) };
+}
+
 export type Cue = { start: number; end: number; text: string };
 
 /** Saves the words shown over a video on the main screen, with timed lines when there are any. */

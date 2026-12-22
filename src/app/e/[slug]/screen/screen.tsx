@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { guestClient, mediaUrl } from "@/lib/supabase/browser";
 import { buildPages, tileRatio } from "@/lib/layout";
 import { formatDuration } from "@/lib/media";
-import { nextRelease } from "@/lib/slots";
+import { nextReleaseFrom } from "@/lib/slots";
 
 export type ScreenEvent = {
   slug: string;
@@ -178,7 +178,7 @@ export function Screen({ event, qr }: { event: ScreenEvent; qr: string }) {
   const startsAt = new Date(event.starts_at);
   const clock = new Intl.DateTimeFormat("en-SG", { hour: "numeric", minute: "2-digit", hour12: true, timeZone: event.timezone });
   const dateText = new Intl.DateTimeFormat("en-SG", { day: "numeric", month: "long", year: "numeric", timeZone: event.timezone }).format(startsAt);
-  const upcoming = nextRelease({ wishLimit: event.wish_limit, durationHours: event.duration_hours, startsAt }, new Date(now));
+  const upcoming = wishState ? nextReleaseFrom({ wishLimit: event.wish_limit, durationHours: event.duration_hours, startsAt }, new Date(now), wishState.released) : null;
   const videos = media.filter((m) => m.kind === "video").length;
   const guests = new Set(media.map((m) => m.display_name)).size;
   const [first, ...rest] = event.title.split(/\s*&\s*/);

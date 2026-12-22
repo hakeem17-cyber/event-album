@@ -3,7 +3,7 @@
 import { useActionState, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { THEME_NAMES } from "@/lib/themes";
-import { saveSettings, saveWords, type Cue, type SettingsState } from "./actions";
+import { releaseSlots, saveSettings, saveWords, type Cue, type ReleaseState, type SettingsState } from "./actions";
 
 /** Keeps the live feed current without a manual reload. */
 export function Refresher({ seconds }: { seconds: number }) {
@@ -18,6 +18,19 @@ export function Refresher({ seconds }: { seconds: number }) {
     return () => window.clearInterval(timer);
   }, [router, seconds]);
   return null;
+}
+
+/** Opens the next batch of wish slots ahead of its hour. */
+export function ReleaseSlots({ slug, next }: { slug: string; next: number }) {
+  const [state, action, pending] = useActionState<ReleaseState, FormData>(releaseSlots, {});
+  return (
+    <form action={action} style={{ marginTop: 12 }}>
+      <input type="hidden" name="slug" value={slug} />
+      <button className="btn" type="submit" disabled={pending}>{pending ? "Opening" : `Open next ${next} now`}</button>
+      {state.error ? <p className="notice" role="alert" style={{ marginTop: 8 }}>{state.error}</p> : null}
+      {state.open ? <p className="hint" role="status">{state.open} slots are open.</p> : null}
+    </form>
+  );
 }
 
 export type SettingsValues = {

@@ -24,7 +24,7 @@ const STUBS = `
 async function setup() {
   const db = new PGlite();
   await db.exec(STUBS);
-  for (const f of ["0001_init.sql", "0002_guest_uploads.sql", "0003_host_panel.sql"]) {
+  for (const f of ["0001_init.sql", "0002_guest_uploads.sql", "0003_host_panel.sql", "0004_release_early.sql"]) {
     await db.exec(readFileSync(new URL(`../migrations/${f}`, import.meta.url), "utf8"));
   }
   return db;
@@ -181,4 +181,34 @@ test("another host cannot see or change this host's event", async () => {
   const r = await db.query("update public.events set title = 'x' where slug = 'evt'");
   assert.equal(r.affectedRows, 0);
   await db.exec("reset role");
+});
+
+test("the host can open the next batch of wish slots early", async () => {
+  const db = await setup();
+  await addEvent(db, "evt", "now()", 3);
+  const released = async () => (await db.query(
+    "select public.wish_slots_released(e, now()) as n from public.events e where slug = 'evt'")).rows[0].n;
+  assert.equal(await released(), 10);
+  // Guests cannot open slots.
+  await asAnon(db, () => assert.rejects(db.query("select public.host_release_slots('evt')")));
+  // Another signed-in host cannot either: the event is not theirs.
+  await db.exec("set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000bb'");
+  await rejects(db.query("select public.host_release_slots('evt')"), "EA_BAD");
+  // The owner can, one batch at a time, up to the limit.
+  await db.exec(`set test.uid = '${HOST}'`);
+  assert.equal((await db.query("select public.host_release_slots('evt') as n")).rows[0].n, 20);
+  assert.equal((await db.query("select public.host_release_slots('evt') as n")).rows[0].n, 30);
+  assert.equal((await db.query("select public.host_release_slots('evt') as n")).rows[0].n, 30);
+  await db.exec("reset role");
+  assert.equal(await released(), 30);
+});
+
+test("early slots never pass the wish limit or reopen a closed event", async () => {
+  const db = await setup();
+  await addEvent(db, "evt", "now()", 3);
+  await db.exec("update public.events set early_slots = 20, wish_limit = 12 where slug = 'evt'");
+  const at = async (sql) => (await db.query(
+    `select public.wish_slots_released(e, ${sql}) as n from public.events e where slug = 'evt'`)).rows[0].n;
+  assert.equal(await at("now()"), 12);
+  assert.equal(await at("now() + interval '3 days'"), 0);
 });

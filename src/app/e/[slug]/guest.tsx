@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { guestClient, mediaUrl } from "@/lib/supabase/browser";
 import { MAX_FILE_BYTES, preparePhoto, readVideo, videoExtension } from "@/lib/media";
-import { nextRelease } from "@/lib/slots";
+import { nextReleaseFrom } from "@/lib/slots";
 
 export type GuestEvent = {
   id: string;
@@ -220,7 +220,7 @@ export function GuestApp({ event }: { event: GuestEvent }) {
 
   const startsAt = new Date(event.starts_at);
   const fmt = new Intl.DateTimeFormat("en-SG", { hour: "numeric", minute: "2-digit", hour12: true, timeZone: event.timezone });
-  const upcoming = serverNow ? nextRelease({ wishLimit: event.wish_limit, durationHours: event.duration_hours, startsAt }, serverNow) : null;
+  const upcoming = serverNow && state ? nextReleaseFrom({ wishLimit: event.wish_limit, durationHours: event.duration_hours, startsAt }, serverNow, state.released) : null;
   const slotsLeft = state ? Math.max(0, state.released - state.taken) : 0;
   const full = state ? state.taken >= state.wish_limit : false;
   const [first, ...rest] = event.title.split(/\s*&\s*/);

@@ -10,7 +10,7 @@ import { releaseSchedule, slotsReleased } from "@/lib/slots";
 import { themeVars } from "@/lib/themes";
 import { SetupNotice } from "@/app/setup-notice";
 import { saveWords, setHidden, setStatus } from "./actions";
-import { AutoWords, DownloadZip, Refresher, SettingsForm, type ZipFile } from "./widgets";
+import { AutoWords, DownloadZip, Refresher, ReleaseSlots, SettingsForm, type ZipFile } from "./widgets";
 
 type MediaRow = {
   id: string;
@@ -87,7 +87,12 @@ export default async function EventPage({
   const startsAt = new Date(event.starts_at);
   const slotConfig = { wishLimit: event.wish_limit, durationHours: event.duration_hours, startsAt };
   const schedule = releaseSchedule(slotConfig);
-  const openNow = slotsReleased(slotConfig, new Date());
+  // Slots the host opened early. Read on its own so the page still loads on a database without that column.
+  const early = await supabase.from("events").select("early_slots").eq("id", event.id).maybeSingle();
+  const earlySlots = Math.min(event.wish_limit, Number((early.data as { early_slots?: number } | null)?.early_slots ?? 0));
+  const openNow = Math.max(slotsReleased(slotConfig, new Date()), earlySlots);
+  // No button until the database has the early-release update.
+  const nextTotal = early.error ? undefined : schedule.find((r) => r.total > openNow)?.total;
   const live = event.status === "live";
   const name = (row: { guests: { display_name: string } | null }) => row.guests?.display_name ?? "a guest";
 
@@ -229,6 +234,8 @@ export default async function EventPage({
                 ))}
               </tbody>
             </table>
+            {live && nextTotal ? <ReleaseSlots slug={event.slug} next={nextTotal - openNow} /> : null}
+            {live && nextTotal ? <p className="hint">Opens the next batch ahead of its hour. Guests see the new slots within a few seconds.</p> : null}
           </div>
           <div>
             <div className="script" style={{ marginBottom: 8 }}>Settings</div>

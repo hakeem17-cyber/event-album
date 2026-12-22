@@ -53,3 +53,14 @@ export function releaseSchedule(config: SlotConfig): { at: Date; batch: number; 
   }
   return rows;
 }
+
+/**
+ * The next release after `now` given how many slots are actually open, which can be
+ * ahead of the schedule when the host opened a batch early.
+ */
+export function nextReleaseFrom(config: SlotConfig, now: Date, released: number): { at: Date; slots: number } | null {
+  for (const row of releaseSchedule(config)) {
+    if (row.at.getTime() > now.getTime() && row.total > released) return { at: row.at, slots: row.total - released };
+  }
+  return null;
+}
