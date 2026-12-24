@@ -9,7 +9,13 @@ import { Screen, type ScreenEvent } from "./screen";
 
 export const metadata = { title: "Main screen" };
 
-export default async function ScreenPage({ params }: { params: Promise<{ slug: string }> }) {
+export default async function ScreenPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ slug: string }>;
+  searchParams: Promise<{ k?: string | string[] }>;
+}) {
   if (!isConfigured()) return <SetupNotice />;
   const { slug } = await params;
   const supabase = await createClient();
@@ -30,12 +36,20 @@ export default async function ScreenPage({ params }: { params: Promise<{ slug: s
     );
   }
 
-  const qr = await QRCode.toString(`${await siteUrl()}/e/${event.slug}`, {
-    type: "svg",
-    margin: 2,
-    errorCorrectionLevel: "M",
-    color: { dark: "#0F1F1C", light: "#F1F0EB" },
-  });
+  // The QR code carries the venue code, which arrives in this page's own link from the host panel.
+  const { k } = await searchParams;
+  const code = typeof k === "string" && /^[0-9a-z]{1,32}$/i.test(k) ? k : "";
+  const needs = await supabase.rpc("join_requirements", { p_slug: event.slug, p_code: code });
+  // An error means a database without the screening update, where no code is needed.
+  const usable = needs.error ? true : (needs.data as { code_ok: boolean }).code_ok;
+  const qr = usable
+    ? await QRCode.toString(`${await siteUrl()}/e/${event.slug}${needs.error ? "" : `?k=${code}`}`, {
+        type: "svg",
+        margin: 2,
+        errorCorrectionLevel: "M",
+        color: { dark: "#0F1F1C", light: "#F1F0EB" },
+      })
+    : "";
   return (
     <div style={themeVars(event.theme)}>
       <Screen event={event} qr={qr} />

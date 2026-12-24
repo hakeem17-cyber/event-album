@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { guestClient, mediaUrl } from "@/lib/supabase/browser";
 import { MAX_FILE_BYTES, preparePhoto, readVideo, videoExtension } from "@/lib/media";
 import { nextReleaseFrom } from "@/lib/slots";
+import { BotCheck } from "./bot-check";
 
 export type GuestEvent = {
   id: string;
@@ -19,10 +20,13 @@ export type GuestEvent = {
   wish_limit: number;
 };
 
-type Saved = { id: string; kind: "photo" | "video"; storage_key: string; poster_key: string | null };
+type Saved = { id: string; kind: "photo" | "video"; storage_key: string; poster_key: string | null; waiting?: boolean };
 type GuestState = {
   guest_id: string | null;
   name: string | null;
+  // Absent on a database without the screening update.
+  status?: "waiting" | "approved" | "blocked" | null;
+  screening?: boolean;
   media: Saved[];
   has_wish: boolean;
   taken: number;
@@ -30,6 +34,8 @@ type GuestState = {
   wish_limit: number;
   now: string;
 };
+// What joining needs. "legacy" is a database without the screening update.
+type Requirements = { legacy: boolean; code_ok: boolean; site_key: string | null };
 type Tray = { key: string; label: string; status: "working" | "error"; message?: string };
 
 const MESSAGES: Record<string, string> = {
@@ -41,6 +47,11 @@ const MESSAGES: Record<string, string> = {
   EA_WISH_EXISTS: "You have already sent your wish.",
   EA_WISH_WAIT: "The wishes for this hour are taken.",
   EA_WISH_FULL: "Wishes are full.",
+  EA_CODE: "Scan the QR code at the venue to join.",
+  EA_BOT_DOWN: "The check is not responding. Please try again in a moment.",
+  EA_BOT: "We could not confirm you are a person. Please try again.",
+  EA_BLOCKED: "The host has stopped uploads from this phone.",
+  EA_NAME_WORDS: "Please enter your real name.",
 };
 
 function explain(error: unknown, fallback: string): string {
@@ -63,9 +74,24 @@ function deviceToken(slug: string): string {
   }
 }
 
-export function GuestApp({ event }: { event: GuestEvent }) {
+/** The venue code from the QR link, remembered for later visits. */
+function venueCode(slug: string, fromLink: string): string {
+  const key = `ea:${slug}:code`;
+  try {
+    if (fromLink) window.localStorage.setItem(key, fromLink);
+    return fromLink || window.localStorage.getItem(key) || "";
+  } catch {
+    return fromLink;
+  }
+}
+
+export function GuestApp({ event, code }: { event: GuestEvent; code: string }) {
   const supabase = guestClient();
   const device = useRef("");
+  const venue = useRef("");
+  const [needs, setNeeds] = useState<Requirements | null>(null);
+  const [token, setToken] = useState("");
+  const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<GuestState | null>(null);
   const [name, setName] = useState("");
   const [joining, setJoining] = useState(false);
@@ -90,8 +116,17 @@ export function GuestApp({ event }: { event: GuestEvent }) {
     return next;
   }, [supabase, event.slug]);
 
+  const checkNeeds = useCallback(async () => {
+    const { data, error } = await supabase.rpc("join_requirements", { p_slug: event.slug, p_code: venue.current });
+    if (!error) setNeeds({ legacy: false, ...(data as { code_ok: boolean; site_key: string | null }) });
+    else if (error.code === "PGRST202") setNeeds({ legacy: true, code_ok: true, site_key: null });
+    else setNotice(explain(error, "The album could not be reached. Check your signal and reload."));
+  }, [supabase, event.slug]);
+
   useEffect(() => {
     device.current = deviceToken(event.slug);
+    venue.current = venueCode(event.slug, code);
+    void checkNeeds();
     void refresh().then(() => {
       // Offer the name this phone used last time.
       try {
@@ -101,15 +136,25 @@ export function GuestApp({ event }: { event: GuestEvent }) {
     });
     const timer = window.setInterval(() => void refresh(), 30000);
     return () => window.clearInterval(timer);
-  }, [event.slug, refresh]);
+  }, [event.slug, code, refresh, checkNeeds]);
 
   async function join(e: React.FormEvent) {
     e.preventDefault();
     setJoining(true);
     setNotice("");
-    const { error } = await supabase.rpc("guest_join", { p_slug: event.slug, p_device: device.current, p_name: name });
-    if (error) setNotice(explain(error, "That did not work. Please try again."));
-    else {
+    const { error } = await supabase.rpc("guest_join", {
+      p_slug: event.slug,
+      p_device: device.current,
+      p_name: name,
+      ...(needs && !needs.legacy ? { p_code: venue.current, p_token: token || null } : {}),
+    });
+    if (error) {
+      setNotice(explain(error, "That did not work. Please try again."));
+      // A check can be used only once, and the host may have changed it.
+      setToken("");
+      setAttempt((n) => n + 1);
+      await checkNeeds();
+    } else {
       try {
         window.localStorage.setItem("ea:name", name.trim());
       } catch {}
@@ -224,6 +269,8 @@ export function GuestApp({ event }: { event: GuestEvent }) {
   const slotsLeft = state ? Math.max(0, state.released - state.taken) : 0;
   const full = state ? state.taken >= state.wish_limit : false;
   const [first, ...rest] = event.title.split(/\s*&\s*/);
+  const isBlocked = state?.status === "blocked";
+  const awaitingHost = !!state?.screening && state.status === "waiting" && (saved.length > 0 || state.has_wish);
 
   return (
     <main className="page guest">
@@ -239,18 +286,31 @@ export function GuestApp({ event }: { event: GuestEvent }) {
       {notice ? <p className="notice" role="status">{notice}</p> : null}
 
       {!guestId ? (
-        <form className="form" onSubmit={join}>
-          <div className="field">
-            <label className="label" htmlFor="g-name">Your name</label>
-            <input className="input" id="g-name" required maxLength={40} autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} />
-          </div>
-          <button className="btn btn-solid" type="submit" disabled={joining || !state}>
-            {joining ? "One moment" : "Continue"}
-          </button>
-        </form>
+        needs && !needs.code_ok ? (
+          <p className="notice" role="status">Scan the QR code at the venue to join this album.</p>
+        ) : (
+          <form className="form" onSubmit={join}>
+            <div className="field">
+              <label className="label" htmlFor="g-name">Your name</label>
+              <input className="input" id="g-name" required maxLength={40} autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} />
+            </div>
+            {needs?.site_key ? <BotCheck key={attempt} siteKey={needs.site_key} onToken={setToken} /> : null}
+            <button className="btn btn-solid" type="submit" disabled={joining || !state || !needs || (!!needs.site_key && !token)}>
+              {joining ? "One moment" : "Continue"}
+            </button>
+            {needs && !needs.legacy ? (
+              <p className="hint">To keep the album safe, we record when you join, your internet address and your browser type.</p>
+            ) : null}
+          </form>
+        )
+      ) : isBlocked ? (
+        <p className="notice" role="status">The host has stopped uploads from this phone.</p>
       ) : (
         <>
           <p className="label" style={{ textAlign: "center" }}>Adding as {state?.name}</p>
+          {awaitingHost ? (
+            <p className="notice" role="status">Thank you! The host checks your first upload before it shows on screen. After that, yours show once they pass the checks.</p>
+          ) : null}
 
           <section className="form" aria-label="Photos and videos">
             <div className="guest-row label">
@@ -266,7 +326,7 @@ export function GuestApp({ event }: { event: GuestEvent }) {
                       // eslint-disable-next-line @next/next/no-img-element -- guest uploads live in storage, not in the app
                       <img src={mediaUrl(m.kind === "photo" ? m.storage_key : (m.poster_key as string))} alt={m.kind === "photo" ? "Your photo" : "Your video"} />
                     ) : null}
-                    {m.kind === "video" ? <span className="thumb-tag">Video</span> : null}
+                    {m.waiting ? <span className="thumb-tag">Waiting</span> : m.kind === "video" ? <span className="thumb-tag">Video</span> : null}
                   </div>
                 ))}
                 {tray.map((t) => (

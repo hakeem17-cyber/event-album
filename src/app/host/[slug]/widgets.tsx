@@ -3,7 +3,8 @@
 import { useActionState, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { THEME_NAMES } from "@/lib/themes";
-import { releaseSlots, saveSettings, saveWords, type Cue, type ReleaseState, type SettingsState } from "./actions";
+import { isSilent, loadRecogniser, readSound, writeWords, SPEECH_MODELS } from "@/lib/speech";
+import { releaseSlots, saveBotCheck, saveSettings, saveWords, setGuest, type BotState, type ReleaseState, type SettingsState } from "./actions";
 
 /** Keeps the live feed current without a manual reload. */
 export function Refresher({ seconds }: { seconds: number }) {
@@ -33,6 +34,56 @@ export function ReleaseSlots({ slug, next }: { slug: string; next: number }) {
   );
 }
 
+/** Blocking takes two taps, so it is not done by accident. */
+export function BlockGuest({ slug, guest, name }: { slug: string; guest: string; name: string }) {
+  const [asking, setAsking] = useState(false);
+  if (!asking) {
+    return <button type="button" className="btn-link" onClick={() => setAsking(true)}>Block guest</button>;
+  }
+  return (
+    <form action={setGuest} className="row" style={{ gap: 8, alignItems: "center" }}>
+      <input type="hidden" name="slug" value={slug} />
+      <input type="hidden" name="guest" value={guest} />
+      <input type="hidden" name="status" value="blocked" />
+      <span className="hint">Hide everything from {name} and stop their uploads?</span>
+      <button className="btn btn-solid" type="submit">Block</button>
+      <button className="btn" type="button" onClick={() => setAsking(false)}>Keep</button>
+    </form>
+  );
+}
+
+/** The two Cloudflare Turnstile keys. The secret is stored in the database and never shown again. */
+export function BotCheckForm({ slug, siteKey }: { slug: string; siteKey: string }) {
+  const [state, action, pending] = useActionState<BotState, FormData>(saveBotCheck, {});
+  return (
+    <form className="form" action={action} style={{ gap: 12 }}>
+      <input type="hidden" name="slug" value={slug} />
+      {siteKey ? (
+        <>
+          <p className="hint" style={{ margin: 0 }}>On. New guests must pass Cloudflare&apos;s check before they join any of your events.</p>
+          <input type="hidden" name="off" value="true" />
+          <div><button className="btn" type="submit" disabled={pending}>{pending ? "Saving" : "Turn off"}</button></div>
+        </>
+      ) : (
+        <>
+          <p className="hint" style={{ margin: 0 }}>Off. Paste the two keys from your free Cloudflare Turnstile widget to turn it on for all your events.</p>
+          <div className="field">
+            <label className="label" htmlFor="bot-site">Site key</label>
+            <input className="input" id="bot-site" name="site_key" autoComplete="off" spellCheck={false} required />
+          </div>
+          <div className="field">
+            <label className="label" htmlFor="bot-secret">Secret key</label>
+            <input className="input" id="bot-secret" name="secret_key" type="password" autoComplete="off" required />
+          </div>
+          <div><button className="btn" type="submit" disabled={pending}>{pending ? "Testing the keys" : "Turn on"}</button></div>
+        </>
+      )}
+      {state.error ? <p className="notice" role="alert">{state.error}</p> : null}
+      {state.message ? <p className="hint" role="status">{state.message}</p> : null}
+    </form>
+  );
+}
+
 export type SettingsValues = {
   slug: string;
   theme: string;
@@ -44,7 +95,7 @@ export type SettingsValues = {
   wish_limit: number;
 };
 
-export function SettingsForm({ event }: { event: SettingsValues }) {
+export function SettingsForm({ event, rules }: { event: SettingsValues; rules?: { screening: boolean; blocked_words: string } }) {
   const [state, action, pending] = useActionState<SettingsState, FormData>(saveSettings, {});
   const numbers: [keyof SettingsValues, string, number, number][] = [
     ["gallery_seconds", "Gallery shows for (seconds)", 5, 600],
@@ -69,6 +120,18 @@ export function SettingsForm({ event }: { event: SettingsValues }) {
           <input className="input" id={`set-${name}`} name={name} type="number" min={min} max={max} required defaultValue={event[name]} />
         </div>
       ))}
+      {rules ? (
+        <>
+          <label className="row" style={{ gap: 10, alignItems: "center" }}>
+            <input type="checkbox" name="screening" defaultChecked={rules.screening} />
+            <span>Check items before they show</span>
+          </label>
+          <div className="field">
+            <label className="label" htmlFor="set-words">Your own blocked words</label>
+            <textarea className="input" id="set-words" name="blocked_words" maxLength={2000} defaultValue={rules.blocked_words} placeholder="Separate with commas" />
+          </div>
+        </>
+      ) : null}
       {state.error ? <p className="notice" role="alert">{state.error}</p> : null}
       {state.saved ? <p className="hint" role="status">Saved.</p> : null}
       <div>
@@ -127,43 +190,13 @@ export function DownloadZip({ files, wishes, filename }: { files: ZipFile[]; wis
 
 export type PendingVideo = { id: string; url: string; name: string };
 
-const LIBRARY = "https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2";
-const MODELS = { quick: "Xenova/whisper-base", careful: "Xenova/whisper-small" } as const;
-
-/** Mono 16 kHz samples of a video's sound, or null when it has none the browser can read. */
-async function readSound(url: string): Promise<Float32Array | null> {
-  const data = await (await fetch(url)).arrayBuffer();
-  const ctx = new AudioContext({ sampleRate: 16000 });
-  try {
-    const audio = await ctx.decodeAudioData(data);
-    const out = new Float32Array(audio.length);
-    for (let c = 0; c < audio.numberOfChannels; c++) {
-      const channel = audio.getChannelData(c);
-      for (let i = 0; i < channel.length; i++) out[i] += channel[i] / audio.numberOfChannels;
-    }
-    return out;
-  } catch {
-    return null;
-  } finally {
-    void ctx.close();
-  }
-}
-
-function loudness(samples: Float32Array): number {
-  let sum = 0;
-  for (let i = 0; i < samples.length; i++) sum += samples[i] * samples[i];
-  return Math.sqrt(sum / Math.max(1, samples.length));
-}
-
-type Recognised = { text: string; chunks?: { timestamp: [number, number | null]; text: string }[] };
-
 /**
  * Writes video words with a speech model that runs in this browser: free, and nothing
  * is sent to a third party. The first run downloads the model.
  */
 export function AutoWords({ slug, videos }: { slug: string; videos: PendingVideo[] }) {
   const router = useRouter();
-  const [quality, setQuality] = useState<keyof typeof MODELS>("quick");
+  const [quality, setQuality] = useState<keyof typeof SPEECH_MODELS>("quick");
   const [language, setLanguage] = useState("");
   const [busy, setBusy] = useState(false);
   const [lines, setLines] = useState<string[]>([]);
@@ -174,37 +207,25 @@ export function AutoWords({ slug, videos }: { slug: string; videos: PendingVideo
     setLines([]);
     try {
       say("Loading the speech model. The first time, this is a large download.");
-      const lib = await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ LIBRARY);
       let lastShown = 0;
-      const recognise = await lib.pipeline("automatic-speech-recognition", MODELS[quality], {
-        progress_callback: (p: { status?: string; file?: string; progress?: number }) => {
-          if (p.status === "progress" && p.file && p.progress !== undefined && Date.now() - lastShown > 1500) {
-            lastShown = Date.now();
-            say(`Downloading ${p.file}: ${Math.round(p.progress)}%`);
-          }
-        },
+      const recognise = await loadRecogniser(quality, (p) => {
+        if (p.status === "progress" && p.file && p.progress !== undefined && Date.now() - lastShown > 1500) {
+          lastShown = Date.now();
+          say(`Downloading ${p.file}: ${Math.round(p.progress)}%`);
+        }
       });
       for (const video of videos) {
         say(`Listening to the video from ${video.name}`);
-        const sound = await readSound(video.url);
-        if (!sound || loudness(sound) < 0.004) {
+        const sound = await readSound(await (await fetch(video.url)).arrayBuffer());
+        if (!sound || isSilent(sound)) {
           say(`No speech found in the video from ${video.name}.`);
           continue;
         }
-        const result = (await recognise(sound, {
-          chunk_length_s: 30,
-          stride_length_s: 5,
-          return_timestamps: true,
-          ...(language ? { language, task: "transcribe" } : {}),
-        })) as Recognised;
-        const words = result.text.trim();
+        const { words, cues } = await writeWords(recognise, sound, language);
         if (!words) {
           say(`No speech found in the video from ${video.name}.`);
           continue;
         }
-        const cues: Cue[] = (result.chunks ?? [])
-          .filter((c) => c.text.trim())
-          .map((c) => ({ start: c.timestamp[0], end: c.timestamp[1] ?? c.timestamp[0] + 5, text: c.text.trim() }));
         const form = new FormData();
         form.set("slug", slug);
         form.set("id", video.id);
@@ -241,7 +262,7 @@ export function AutoWords({ slug, videos }: { slug: string; videos: PendingVideo
         </div>
         <div className="field" style={{ flex: "0 1 230px" }}>
           <label className="label" htmlFor="aw-quality">Model</label>
-          <select className="input" id="aw-quality" value={quality} onChange={(e) => setQuality(e.target.value as keyof typeof MODELS)} disabled={busy}>
+          <select className="input" id="aw-quality" value={quality} onChange={(e) => setQuality(e.target.value as keyof typeof SPEECH_MODELS)} disabled={busy}>
             <option value="quick">Quicker, smaller download</option>
             <option value="careful">More accurate, larger download</option>
           </select>

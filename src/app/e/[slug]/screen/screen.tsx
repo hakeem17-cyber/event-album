@@ -196,11 +196,15 @@ export function Screen({ event, qr }: { event: ScreenEvent; qr: string }) {
             <button type="button" className={tab === "wishes" ? "s-tab on" : "s-tab"} aria-pressed={tab === "wishes"} onClick={() => choose("wishes")}>Wishes</button>
           </nav>
           <div className="s-side s-scan">
-            <div>
-              <div className="script s-scan-line">Scan to add yours</div>
-              <div className="label">Photos · videos · 1 wish</div>
-            </div>
-            <div className="s-qr" role="img" aria-label="QR code for the guest page" dangerouslySetInnerHTML={{ __html: qr }} />
+            {qr ? (
+              <>
+                <div>
+                  <div className="script s-scan-line">Scan to add yours</div>
+                  <div className="label">Photos · videos · 1 wish</div>
+                </div>
+                <div className="s-qr" role="img" aria-label="QR code for the guest page" dangerouslySetInnerHTML={{ __html: qr }} />
+              </>
+            ) : null}
           </div>
         </header>
 
@@ -234,7 +238,7 @@ export function Screen({ event, qr }: { event: ScreenEvent; qr: string }) {
 
           {tab === "gallery" ? (
             <section className="s-gallery" aria-label="Gallery">
-              {galleryPage.length === 0 ? <p className="s-empty script">No photos yet. Scan the code to add the first.</p> : null}
+              {galleryPage.length === 0 ? <p className="s-empty script">{qr ? "No photos yet. Scan the code to add the first." : "No photos yet."}</p> : null}
               {galleryPage.map((row, r) => (
                 <div className="s-row" key={r}>
                   {row.items.map((m) => {
@@ -265,7 +269,7 @@ export function Screen({ event, qr }: { event: ScreenEvent; qr: string }) {
             </section>
           ) : (
             <section className="s-wishes" aria-label="Wishes">
-              {wishPage.length === 0 ? <p className="s-empty script">No wishes yet. Scan the code to leave the first.</p> : null}
+              {wishPage.length === 0 ? <p className="s-empty script">{qr ? "No wishes yet. Scan the code to leave the first." : "No wishes yet."}</p> : null}
               {wishPage.map((column, c) => (
                 <div className="s-col" key={c}>
                   {column.map((w) => {

@@ -11,18 +11,27 @@ import { GuestApp, type GuestEvent } from "./guest";
 type PublicEvent = GuestEvent & { theme: string; status: "draft" | "live" };
 
 // A guest who adds this page to their home screen gets the couple's names and initials.
-export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
+type Props = { params: Promise<{ slug: string }>; searchParams: Promise<{ k?: string | string[] }> };
+
+// The venue code carried by the QR link.
+async function venueCode(searchParams: Props["searchParams"]): Promise<string> {
+  const { k } = await searchParams;
+  return typeof k === "string" && /^[0-9a-z]{1,32}$/i.test(k) ? k : "";
+}
+
+export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
   const { slug } = await params;
+  const code = await venueCode(searchParams);
   const event = await iconEvent(slug);
   if (!event) return {};
   return {
     title: event.title,
-    manifest: `/e/${slug}/manifest.webmanifest`,
+    manifest: `/e/${slug}/manifest.webmanifest${code ? `?k=${code}` : ""}`,
     other: { "apple-mobile-web-app-title": event.title },
   };
 }
 
-export default async function GuestPage({ params }: { params: Promise<{ slug: string }> }) {
+export default async function GuestPage({ params, searchParams }: Props) {
   if (!isConfigured()) return <SetupNotice />;
   const { slug } = await params;
   const supabase = await createClient();
@@ -37,7 +46,7 @@ export default async function GuestPage({ params }: { params: Promise<{ slug: st
   if (event.status === "live") {
     return (
       <div style={themeVars(event.theme)}>
-        <GuestApp event={event} />
+        <GuestApp event={event} code={await venueCode(searchParams)} />
       </div>
     );
   }

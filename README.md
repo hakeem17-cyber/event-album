@@ -4,24 +4,23 @@ Guests scan a QR code, add photos, videos and a wish from their phone, and every
 shows live on a main screen at the event. Built for Studiohakim.
 
 The product spec and milestone tracker live in the Claude doc "Event album build spec".
-This repository is at **M1, Foundations**: host sign-in, event list, create event, QR code
-and a themed guest landing page. Uploads start in M2.
 
 ## What is here
 
 | Path | What it is |
 | --- | --- |
-| `supabase/migrations/0001_init.sql` | Tables, limits and access rules. Run once in the Supabase SQL editor. |
+| `supabase/migrations/` | Tables, limits and access rules. Run each file once, in number order, in the Supabase SQL editor. |
 | `src/lib/slots.ts` | Wish slot release: the event's wishes open in equal hourly batches. Tested in `slots.test.ts`. |
 | `src/lib/themes.ts` | The five colour themes as tokens. |
 | `src/proxy.ts` | Keeps the host session fresh; sends signed-out visitors to sign-in. |
 | `src/app/host` | Host pages: sign-in, event list, new event, event page with QR code. |
-| `src/app/e/[slug]` | Guest page. |
+| `src/app/e/[slug]` | Guest page and main screen. |
+| `src/app/host/[slug]/screener.tsx` | Screening engine: checks photos and videos in the host's browser. |
 
 ## Setup (free plans only)
 
 1. **Supabase:** create a project on the Free plan. In the SQL editor, run
-   `supabase/migrations/0001_init.sql`.
+   the files in `supabase/migrations/` in number order.
 2. **Host user:** in Authentication > Users, add your email. Under Authentication >
    Sign In / Providers, turn off "Allow new users to sign up".
 3. **Redirect URL:** in Authentication > URL Configuration, set the Site URL to your
@@ -36,8 +35,16 @@ and a themed guest landing page. Uploads start in M2.
 | --- | --- |
 | `npm run dev` | Local development server |
 | `npm run build` | Production build |
-| `npm test` | Tests for the wish slot logic |
+| `npm test` | Tests for the app logic and the database rules |
 | `npm run lint` | Lint |
+
+## Screening and the bot check
+
+- Screening runs in the host panel. Keep that page open during the event; items wait until it is.
+- The nudity and porn classifier (NSFWJS, MIT) ships with the app. Video words use a Whisper
+  model fetched from jsDelivr and Hugging Face on first use.
+- Bot check: create a free Cloudflare Turnstile widget for your site's address and paste
+  its two keys in the host panel. They are stored in the database, not in Vercel.
 
 ## Notes
 
